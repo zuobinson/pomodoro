@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --work: #e94560;
+    --work-light: #ff6b81;
+    --break: #0f3460;
+    --break-light: #1a508b;
+    --text: #eee;
+    --muted: #888;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .container {
+    text-align: center;
+    padding: 2rem;
+  }
+  h1 {
+    font-size: 1.8rem;
+    font-weight: 600;
+    margin-bottom: 1.5rem;
+    letter-spacing: 0.05em;
+  }
+  .timer-wrapper {
+    position: relative;
+    width: 320px;
+    height: 320px;
+    margin: 0 auto 2rem;
+  }
+  canvas { display: block; }
+  .timer-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+  }
+  .time {
+    font-size: 4.5rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .label {
+    font-size: 1rem;
+    color: var(--muted);
+    margin-top: 0.3rem;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+  }
+  .controls {
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+    margin-bottom: 1.5rem;
+  }
+  button {
+    border: none;
+    border-radius: 50px;
+    padding: 0.7rem 1.8rem;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.03em;
+  }
+  button:active { transform: scale(0.95); }
+  .btn-start {
+    background: var(--work);
+    color: #fff;
+    min-width: 110px;
+  }
+  .btn-start:hover { background: var(--work-light); }
+  .btn-reset {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--muted);
+  }
+  .btn-reset:hover { color: var(--text); border-color: var(--text); }
+  .sessions {
+    display: flex;
+    gap: 0.4rem;
+    justify-content: center;
+    align-items: center;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--break);
+    transition: background 0.3s;
+  }
+  .dot.done { background: var(--work); }
+  .settings {
+    margin-top: 1.5rem;
+    display: flex;
+    gap: 1.5rem;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .setting {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .setting label {
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .setting input {
+    width: 60px;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #333;
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    text-align: center;
+    font-size: 0.95rem;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🍅 番茄钟</h1>
+  <div class="timer-wrapper">
+    <canvas id="canvas" width="320" height="320"></canvas>
+    <div class="timer-text">
+      <span class="time" id="time">25:00</span>
+      <span class="label" id="label">专注</span>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn-start" id="btnStart" onclick="toggle()">开始</button>
+    <button class="btn-reset" onclick="reset()">重置</button>
+  </div>
+  <div class="sessions">
+    <span id="sessionText">第 1 轮</span>
+    <span style="margin: 0 0.5rem;">·</span>
+    <span id="pomoCount">已完成 0 个番茄</span>
+  </div>
+  <div class="sessions" style="margin-top:0.5rem;">
+    <span class="dot" id="d1"></span>
+    <span class="dot" id="d2"></span>
+    <span class="dot" id="d3"></span>
+    <span class="dot" id="d4"></span>
+  </div>
+  <div class="settings">
+    <div class="setting">
+      <label>专注 (分钟)</label>
+      <input type="number" id="workMin" value="25" min="1" max="99" onchange="updateDurations()">
+    </div>
+    <div class="setting">
+      <label>短休息 (分钟)</label>
+      <input type="number" id="shortBreak" value="5" min="1" max="99" onchange="updateDurations()">
+    </div>
+    <div class="setting">
+      <label>长休息 (分钟)</label>
+      <input type="number" id="longBreak" value="15" min="1" max="99" onchange="updateDurations()">
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const timeEl = document.getElementById('time');
+const labelEl = document.getElementById('label');
+const btnStart = document.getElementById('btnStart');
+const sessionText = document.getElementById('sessionText');
+const pomoCount = document.getElementById('pomoCount');
+
+const WORK_COLOR = '#e94560';
+const BREAK_COLOR = '#1a508b';
+const RING_BG = '#1e1e3a';
+const RADIUS = 140;
+const CX = 160, CY = 160;
+
+let totalSeconds = 25 * 60;
+let remaining = totalSeconds;
+let isRunning = false;
+let isBreak = false;
+let timerId = null;
+let pomosDone = 0;
+let sessionNum = 1;
+
+// Audio context for tick and alarm
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playBeep(freq, duration, type = 'sine') {
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + duration);
+  } catch(e) {}
+}
+
+function playAlarm() {
+  [880, 660, 880, 660, 880, 660, 880, 1046].forEach((f, i) => {
+    setTimeout(() => playBeep(f, 0.2, 'square'), i * 200);
+  });
+}
+
+function notify(title, body) {
+  if (Notification.permission === 'granted') {
+    new Notification(title, { body, icon: '🍅' });
+  } else if (Notification.permission === 'default') {
+    Notification.requestPermission().then(p => {
+      if (p === 'granted') new Notification(title, { body, icon: '🍅' });
+    });
+  }
+}
+
+function formatTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function draw(angle) {
+  ctx.clearRect(0, 0, 320, 320);
+  // Background ring
+  ctx.beginPath();
+  ctx.arc(CX, CY, RADIUS, 0, Math.PI * 2);
+  ctx.strokeStyle = RING_BG;
+  ctx.lineWidth = 12;
+  ctx.stroke();
+
+  // Progress arc
+  const startAngle = -Math.PI / 2;
+  const endAngle = startAngle + angle;
+  ctx.beginPath();
+  ctx.arc(CX, CY, RADIUS, startAngle, endAngle);
+  ctx.strokeStyle = isBreak ? BREAK_COLOR : WORK_COLOR;
+  ctx.lineWidth = 12;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+
+  // Inner dot
+  const dotX = CX + Math.cos(endAngle) * RADIUS;
+  const dotY = CY + Math.sin(endAngle) * RADIUS;
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 6, 0, Math.PI * 2);
+  ctx.fillStyle = isBreak ? BREAK_COLOR : WORK_COLOR;
+  ctx.fill();
+}
+
+function updateUI() {
+  const ratio = remaining / totalSeconds;
+  draw(ratio * Math.PI * 2);
+  timeEl.textContent = formatTime(remaining);
+  labelEl.textContent = isBreak ? '休息' : '专注';
+  btnStart.textContent = isRunning ? '暂停' : '开始';
+  document.title = formatTime(remaining) + (isBreak ? ' 休息' : ' 专注') + ' - 番茄钟';
+
+  // Dot indicators
+  for (let i = 0; i < 4; i++) {
+    const dot = document.getElementById('d' + (i + 1));
+    if (isBreak && i < pomosDone) dot.classList.add('done');
+    else if (!isBreak && i < pomosDone) dot.classList.add('done');
+    else dot.classList.remove('done');
+  }
+  sessionText.textContent = '第 ' + sessionNum + ' 轮';
+  pomoCount.textContent = '已完成 ' + pomosDone + ' 个番茄';
+}
+
+function tick() {
+  if (remaining <= 0) return finish();
+  remaining--;
+  updateUI();
+}
+
+function finish() {
+  clearInterval(timerId);
+  isRunning = false;
+  timerId = null;
+
+  if (isBreak) {
+    // Break just finished
+    sessionNum++;
+    isBreak = false;
+    totalSeconds = parseInt(document.getElementById('workMin').value) * 60;
+    remaining = totalSeconds;
+    notify('休息结束 ⏰', '第 ' + sessionNum + ' 轮专注开始，加油！');
+    updateUI();
+  } else {
+    // Work session finished
+    pomosDone++;
+    isBreak = true;
+    const longEvery = 4;
+    if (pomosDone % longEvery === 0) {
+      totalSeconds = parseInt(document.getElementById('longBreak').value) * 60;
+      notify('🎉 番茄完成！', '已完成 ' + pomosDone + ' 个番茄，该来个长休息了~');
+    } else {
+      totalSeconds = parseInt(document.getElementById('shortBreak').value) * 60;
+      notify('🍅 番茄完成！', '已完成 ' + pomosDone + ' 个番茄，休息一下吧~');
+    }
+    remaining = totalSeconds;
+    playAlarm();
+    updateUI();
+    btnStart.textContent = '开始';
+  }
+}
+
+function toggle() {
+  if (!isRunning) {
+    // Start
+    if (remaining <= 0) {
+      // Reset from finished state
+      if (isBreak) {
+        isBreak = false;
+        totalSeconds = parseInt(document.getElementById('workMin').value) * 60;
+      }
+      remaining = totalSeconds;
+    }
+    isRunning = true;
+    timerId = setInterval(tick, 1000);
+    updateUI();
+  } else {
+    // Pause
+    isRunning = false;
+    clearInterval(timerId);
+    timerId = null;
+    updateUI();
+  }
+}
+
+function reset() {
+  isRunning = false;
+  clearInterval(timerId);
+  timerId = null;
+  isBreak = false;
+  totalSeconds = parseInt(document.getElementById('workMin').value) * 60;
+  remaining = totalSeconds;
+  pomosDone = 0;
+  sessionNum = 1;
+  updateUI();
+}
+
+function updateDurations() {
+  if (!isRunning) {
+    totalSeconds = parseInt(document.getElementById('workMin').value) * 60;
+    remaining = totalSeconds;
+    isBreak = false;
+  }
+  updateUI();
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    toggle();
+  } else if (e.code === 'KeyR') {
+    reset();
+  }
+});
+
+// Initial draw
+updateUI();
+</script>
+</body>
+</html>
